@@ -58,14 +58,18 @@ if args:
 
 # Execute functional test suite
 if __name__ == '__main__':
+	# Import Sonador and S3 unit tests
+	from sonador.ftests import tests_sonadorenv, tests_sonadorauth
 
 	# Create testing suite
 	testloader = unittest.TestLoader()
-	segaway_ftests = unittest.TestSuite()
+	sonador_ftests = unittest.TestSuite()
 
+	sonador_ftests = unittest.addTests(testloader.loadTestsFromModule(tests_sonadorenv))
+	sonador_ftests.addTests(testloader.loadTestsFromModule(tests_sonadorauth))
 	# Functional tests
-	load_testcases([PROJECT_ROOT], testloader, segaway_ftests)
+	load_testcases([PROJECT_ROOT], testloader, sonador_ftests)
 
 	# Run test suite
-	result = unittest.TextTestRunner(verbosity=TESTING_VERBOSITY.get(args.loglevel)).run(segaway_ftests)
+	result = unittest.TextTestRunner(verbosity=TESTING_VERBOSITY.get(args.loglevel)).run(sonador_ftests)
 	sys.exit(not result.wasSuccessful())
