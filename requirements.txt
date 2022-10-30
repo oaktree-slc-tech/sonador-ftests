@@ -1,5 +1,7 @@
 # Sonador Functional Test Suite Requirements
+--extra-index-url https://code.oak-tree.tech/api/v4/projects/335/packages/pypi/simple
 
-# Medical Imaging Libraries
-git+https://code.oak-tree.tech/guru-labs/packages/guru-client.git
-git+https://code.oak-tree.tech/oak-tree/medical-imaging/packages/sonador.git
+# Client Dependencies and Secure API
+client>=0.2.4
+sonador>=0.3.0-alpha6
+
