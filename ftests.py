@@ -96,7 +96,7 @@ if __name__ == '__main__':
 			logger.info('Load Sonador functional tests')
 
 			from sonador import ftests as sonador_functional_tests
-			sonador_ftests.addTests(testloader.loadTestsFromModule(sonador_functional_tests))			
+			sonador_ftests.addTests(testloader.loadTestsFromModule(sonador_functional_tests))
 
 		# Load a test by module name
 		elif '.' in tpattern:
