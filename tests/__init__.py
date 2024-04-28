@@ -1,0 +1,11 @@
+import os, imp, glob
+
+
+mpath, mfilename = os.path.split(__file__)
+MODULE_FILES = [os.path.split(p)[1] for p in glob.glob(os.path.join(mpath, '*.py'))]
+
+# Remove current file if located in list
+if mfilename in MODULE_FILES:
+	MODULE_FILES.remove(mfilename)
+
+from .tests_sonadoracl_global import *
