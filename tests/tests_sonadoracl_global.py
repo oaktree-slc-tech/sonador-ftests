@@ -34,19 +34,17 @@ from sonador.helpers.local import dcmread_backfill
 
 # Sonador functional test tools
 from sonador.test import SonadorBaseTestCase
+from sonador.test.acl import AclBaseTestCase
 
 # Functional test utilities and tools
 from cli import acl as aclapi
-from cli.acl import AclTestData
+from cli.acl import NihCxrAclTestData as AclTestData
 
 logger = logging.getLogger(__name__)
 
 
-EXAMPLES_DATA = os.path.join(os.path.dirname(os.getcwd()), 'sonador-ftests', 'tests', 'data', 'nih-cxr')
-
-
-class SonadorGlobalAclTests(SonadorBaseTestCase):
-	'''	Ensure that the Sonador environment is configured correctly.
+class SonadorGlobalAclTests(AclBaseTestCase):
+	'''	Test Sonador global access control (ACL) API endpoints.
 	'''
 	@classmethod
 	def setUpClass(cls):
@@ -127,34 +125,6 @@ class SonadorGlobalAclTests(SonadorBaseTestCase):
 			if _acl_policy.group in _group_uids:
 				_acl_policy.delete()
 
-	def setupTestAuth(self, *args, testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs):
-		'''	Setup a test authentication structure:
-
-			1. Retrieve image server reference
-			2. Create primary test group
-			3. Create test user
-			
-			@returns iserver, group, user 
-		'''
-		iserver = self.getImageServer(*args, **kwargs)
-
-		# Create test group
-		try: testgroup = iserver.server.admin_create_group(testgroup_name)
-		except ClientOperationError as err:
-			self.logErrorDetails('Unable to create group="%s" due to an error.' % testgroup_name, err)
-
-		# Create test user
-		try:
-			# Add test user to the test group
-			testuser_attrs = copy.deepcopy(testuser_config.attrs)
-			testuser_attrs['groups'] = [testgroup.pk]
-			testuser = iserver.server.admin_create_user(testuser_config.username, create_token(), attrs=testuser_attrs)
-		
-		except Exception as err:
-			self.logErrorDetails('Unable to create user="%s" due to an error.' % testuser_config.username, err)
-
-		return iserver, testgroup, testuser
-
 	def testacl_server_upload_data(self, *args, **kwargs):
 		'''	Check "upload" server permission for a limited user.
 
@@ -167,7 +137,8 @@ class SonadorGlobalAclTests(SonadorBaseTestCase):
 				a 403 error.
 			6. User attempts to upload the image again and receives a 403 error.
 		'''
-		iserver, testgroup01, testuser01 = self.setupTestAuth(*args, **kwargs)
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
 
 		# Retrieve test server instance for test user
 		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
@@ -243,7 +214,8 @@ class SonadorGlobalAclTests(SonadorBaseTestCase):
 				that it is possible for the user to query both tools/secure-find (which should return the resource)
 				and tools/find.
 		'''
-		iserver, testgroup01, testuser01 = self.setupTestAuth(*args, **kwargs)
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
 
 		# Retrieve test server instance for test user
 		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
@@ -298,7 +270,8 @@ class SonadorGlobalAclTests(SonadorBaseTestCase):
 		self.assertIsNotNone(getattr(self, 'test_study01', None), "Test case 01 undefined")
 		self.assertIsNotNone(getattr(self, 'test_study02', None), 'Test case 02 undefined')
 
-		iserver, testgroup01, testuser01 = self.setupTestAuth(*args, **kwargs)
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
 
 		# Retrieve test server intance or test user
 		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:

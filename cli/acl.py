@@ -12,6 +12,11 @@ from sonador.apisettings import DCMHEADER_PATIENT_ID, DCMHEADER_SERIES_INSTANCE_
     DCMHEADER_SERIES_DESCRIPTION, DCMHEADER_ACCESSION_NUMBER, DCMHEADER_MODALITY, DCM_MODALITY_MR, DCM_MODALITY_DX, \
     DCMHEADER_STUDY_DATE, DCMHEADER_STUDY_TIME, DCMHEADER_CONTENT_DATE, DCMHEADER_CONTENT_TIME, \
     DCMHEADER_SERIES_NUMBER
+from sonador.test.acl import AclTestUser, TESTGROUP01, TESTGROUP02, TESTGROUP03, \
+	TESTUSER01_USERNAME, TESTUSER01_ATTRS, TESTUSER01, \
+	TESTUSER02_USERNAME, TESTUSER02_ATTRS, TESTUSER02, \
+	TESTUSER03_USERNAME, TESTUSER03_ATTRS, TESTUSER03, \
+	AclTestFile, AclTestStudy, AclTestBaseData
 
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
@@ -67,105 +72,11 @@ NIHCXR_TEST_STUDY03_ACCESSION = 'sonador.acl04'
 NIHCXR_TEST_STUDY03_DESCRIPTION = 'Sonador ACL Test Case 4'
 
 
-# Data structures for test data
-AclTestFile = namedtuple('AclTestFile', ('filename', 'number'))
-AclTestStudy = namedtuple('AclTestStudy', ('patient', 'patient_name', 'number', 'accession', 'description', 'files'))
-
-
-class AclTestData:
-	'''	Set of test data deployed for ACL tests
-
-		@property server: imaging server used for the tests
-		@property meta: AclTestStudy instance used for deploying the data
-		@property data: data 
+class NihCxrAclTestData(AclTestBaseData):
+	'''	Set of data used by extended ACL test suite
 	'''
 	series_description_template = NIHCXR_SERIES_DESCRIPTION_TEMPLATE
-
-	def __init__(self, iserver, meta):
-		self.iserver = iserver
-		self.meta = meta
-		self._data = None
-
-	@property
-	def data(self):
-		if self._data is None:
-			self.deploy()
-
-		return self._data
-
-	@classmethod
-	def _dcmread_testfile(cls, meta, tfile, study_uid=None, test_ts=None, series_uid=None):
-		''' Load the provided test file back-filled with the properties specified by the study
-			and test file meta.
-
-			@returns pydicom.FileDataset
-		'''
-		study_uid = study_uid or generate_uid()
-		test_ts = test_ts or datetime.datetime.utcnow()
-		series_uid = series_uid or generate_uid()
-
-		return dcmread_backfill(os.path.join(DATA_DIR_NIHCXR, tfile.filename),
-			patient_id=meta.patient, study_uid=study_uid, series_uid=series_uid, study_ts=test_ts, attrs={
-				DCMHEADER_PATIENT_NAME: meta.patient_name,
-				DCMHEADER_ACCESSION_NUMBER: meta.accession,
-				DCMHEADER_STUDY_DESCRIPTION: meta.description,
-				DCMHEADER_SERIES_DESCRIPTION: cls.series_description_template % (meta.number, tfile.number),
-				DCMHEADER_MODALITY: DCM_MODALITY_DX,
-				DCMHEADER_SERIES_NUMBER: tfile.number,
-			})
-
-	@classmethod
-	def _upload_dcmfile(cls, iserver, test_dcm, fetch_sx=True):
-		'''	Upload the the provided DICOM test file to the specified image server
-
-			@returns series reference of uploaded file
-		'''
-		# Save test file to byte stream
-		test_bstream = BytesIO()
-		test_dcm.save_as(test_bstream)
-		test_bstream.seek(0)
-
-		# Upload to Sonador
-		iserver.upload_image(test_bstream)
-
-		if fetch_sx:
-			return cls._fetch_sx(iserver, test_dcm)
-
-	@classmethod
-	def _fetch_sx(cls, iserver, test_dcm):
-		'''	Retrieve the series reference for the provided series
-		'''
-		# Retrieve image series
-		_uid = getattr(test_dcm, DCMHEADER_SERIES_INSTANCE_UID)
-		_results = iserver.query({ DCMHEADER_SERIES_INSTANCE_UID: _uid }, rapid_lookup=False)
-		if not len(_results):
-			raise ValueError('Unable to retrieve series reference for uploaded file dcm-uid=%s' % _uid)
-
-		return _results[0]
-
-	def deploy(self, study_uid=None, test_ts=None):
-		''' Deploy the files and other resources described by the metadata. The class returns 
-			a copy of self to allow for data chaining.
-
-			@returns self
-		'''
-		data = {}
-
-		# Create timestamps for dataset
-		test_ts = test_ts or datetime.datetime.utcnow()
-		study_uid = study_uid or generate_uid()
-
-		# Iterate through files and deploy, create one series per file
-		for tfile in self.meta.files:
-
-			# Create test DICOM
-			test_dcm = self._dcmread_testfile(self.meta, tfile, study_uid=study_uid, test_ts=test_ts)
-
-			# Add file meta and series reference to data
-			data[tfile] = (test_dcm, self._upload_dcmfile(self.iserver, test_dcm))
-
-		self._data = data
-		return self
+	resource_dir = DATA_DIR_NIHCXR
 
 
 # Test files
