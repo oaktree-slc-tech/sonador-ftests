@@ -43,6 +43,23 @@ from cli.acl import NihCxrAclTestData as AclTestData
 logger = logging.getLogger(__name__)
 
 
+def index_and_delete_acls(obj):
+	"""Index the resource object, and delete all their group ACLs.
+	"""
+	# Indexing data
+	obj.model_patient.index()
+	obj.parent.index()
+	obj.index()
+
+	# Deleting group ACLs
+	for acl in obj.fetch_group_acl():
+		acl.delete()
+	for acl in obj.parent.fetch_group_acl():
+		acl.delete()
+	for acl in obj.model_patient.fetch_group_acl():
+		acl.delete()
+
+
 class SonadorGlobalAclTests(AclBaseTestCase):
 	'''	Test Sonador global access control (ACL) API endpoints.
 	'''
@@ -284,7 +301,7 @@ class SonadorGlobalAclTests(AclBaseTestCase):
 					'resource': 'series=%s' % test01_sx.pk, 'view': True, 'duration': 1
 				})
 
-			except Excetion as err:
+			except Exception as err:
 				self.fail('Unable to create ACL policy. Error: "%s"' % err)
 			
 			# Attempt to retrieve series 
@@ -474,3 +491,452 @@ class SonadorGlobalAclTests(AclBaseTestCase):
 				self.assertEqual(_details.get(gcapi.STATUS_CODE), 403, 
 					msg='Orthanc returned a non-403 status code when unauthorized user attempted to access a resource')
 				
+	def testacl_sonador_local_series_access_permission(self, *args, **kwargs):
+		'''Create local policy which allows for direct access to the series an indirect access to the study and parent metadata.
+			* Retrieve the series to ensure that the policy is in-place and being respected by the authroization plugin.
+			* Attempt to retireve the second series in the same study and ensure that a permission denied error is returned.
+			* Modify the ACL policy to prevent the user from viewing images (`view=False`), ensure that the user gets a permisison denied error.
+		'''
+		self.assertIsNotNone(getattr(self, 'test_study01', None), "Test case 01 undefined")
+		self.assertIsNotNone(getattr(self, 'test_study02', None), 'Test case 02 undefined')
+
+		iserver, testgroup01, testuser01 = self.setupTestAuth(testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, *args, **kwargs)
+
+		# Retrieve test server intance or test user
+		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# Retrieve references to test series
+			_,test01_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test02_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test03_sx = self.test_study02.data.get(self.test_study02.meta.files[0])
+
+			# List of objects to process
+			test_objects = [test01_sx, test02_sx, test03_sx]
+
+			# Apply indexing and ACL deletion to each object
+			for obj in test_objects:
+				index_and_delete_acls(obj)
+
+			# Create local access policy
+			testacl01_local = test01_sx.create_user_acl(testuser01, {
+					'View': True, 'Modify': False, 'Remove': False, 'ACL': False, 'CommentEdit': True, 'CommentView': True
+			})
+
+			# Use limited server to attempt to retrieve sources: series 1
+			try: _test01_sx = iserver_test.get_series(test01_sx.pk)                  
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (study=%s) despite authorization by policy=%s\n\tresource01="%s" view=%s' % (
+					test01_sx.parent.pk, testacl01_local.pk, testacl01_local._objectdata.get('Series'), testacl01_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 2 (for which authorization has not been granted),
+			# the expected response is a 403 error.
+			try:
+				_test02_sx = iserver_test.get_series(test02_sx.pk)
+				raise Exception('Limited user able to view example image series02 despite lack of ACL policy.')
+			except ClientOperationError as err:
+				logger.info('Limited user unable to view image series02 (study=%s) in compliance with current auth settings. Response:\n%s' % (
+					test02_sx.parent.pk, getattr(err, 'details', None),
+				))
+		
+			# Modify ACL policy to prevent the viewing of images
+			testacl01_local.update({ 'View': False, 'CommentEdit': False, 'CommentView': False })
+			testacl01_local = test01_sx.get_user_acl(testacl01_local.pk)
+
+			# Use limited user to attempt to retrieve the resource
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test01_sx.pk))
+
+	def testacl_sonador_local_study_access_permission(self, *args, **kwargs):
+		'''Create local policy which authorizes access to the study and allows for retrieval of both study and child series resoruces,
+			with indirect access to the parent's metadata.
+			* Retrieve the primary and secondary series to ensure the policy is in-place.
+			* Attempt to retrieve the thrid test case, associated with a different study, to ensure that only access to the primary study was authorized.
+			* Modify the policy to prevent the user from viewing images (View=False), ensure that the user gets a permission denied on all resources
+		'''
+		self.assertIsNotNone(getattr(self, 'test_study01', None), "Test case 01 undefined")
+		self.assertIsNotNone(getattr(self, 'test_study02', None), 'Test case 02 undefined')
+
+		iserver, testgroup02, testuser02 = self.setupTestAuth(testuser_config=aclapi.TESTUSER02, testgroup_name=aclapi.TESTGROUP02)
+
+		# Retrieve test server intance or test user
+		with self.getLimitedImageServer(iserver, testuser02, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# Retrieve references to test series
+			_,test01_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test02_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test03_sx = self.test_study02.data.get(self.test_study02.meta.files[0])
+
+			# List of objects to process
+			test_objects = [test01_sx, test02_sx, test03_sx]
+
+			# Apply indexing and ACL deletion to each object
+			for obj in test_objects:
+				index_and_delete_acls(obj)
+
+				# Create local study policy to control access to the resource
+			testacl01_study_local = test02_sx.parent.create_user_acl(testuser02, {
+				'View': True, 'Modify': False, 'Remove': False, 'ACL': False,
+			})
+			
+			# Use limited server to attempt to retrieve sources: series 1
+			try: _test01_sx = iserver_test.get_series(test01_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (study=%s) despite authorization by policy=%s\n\tresource01="%s" view=%s' % (
+					test01_sx.parent.pk, testacl01_study_local.pk, testacl01_study_local._objectdata.get('Study'), testacl01_study_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 2 (part of the same study)
+			try: _test02_sx = iserver_test.get_series(test02_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 2 (study=%s) despite authorization by policy=%s\n\tresource01="%s" view=%s' % (
+					test02_sx.parent.pk, testacl01_study_local.pk, testacl01_study_local._objectdata.get('Study'), testacl01_study_local.View
+				))
+
+				# Use limited user to attempt to retrieve the resource
+			try:
+				_test03_sx = iserver_test.get_series(test03_sx.pk)
+				raise Exception('Limited user able to view example image series03 despite ACL policy=%s not authorizing access.' % testacl01.pk)
+			except ClientOperationError as err:
+				logger.info('Limited user unable to view image series03 from study=%s in compliance with server configuration' % test03_sx.parent.pk)
+
+			testacl01_study_local.update({ 'View': False })
+			testacl01_study_local = test02_sx.parent.get_user_acl(testacl01_study_local.pk)
+
+			# Make sure that series 1 and 2 share the same parent
+			assert test01_sx.parent.pk == test02_sx.parent.pk
+			assert testacl01_study_local.View == False
+
+			# Use limited user to attempt to retrieve the resource
+			try:
+				_test01_sx = iserver_test.get_series(test01_sx.pk)
+				raise Exception('Limited user able to view example image series01 despite ACL policy=%s designed to prevent access.' % testacl01_study_local.pk)
+			except ClientOperationError as err:
+				logger.info('Limited user unable to view image series01 in compliance with policy=%s\n\tStudy="%s" view=%s' % (
+					testacl01_study_local.pk, testacl01_study_local.Study, testacl01_study_local.View
+				))
+				
+			# Use limited user to attempt to retrieve the resource
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test02_sx.pk))
+
+	def testacl_sonador_local_patient_access_permission(self, *args, **kwargs):
+		'''Create local policy which authorizes access to the patient and allows for retrieval of child study and series resources. 
+			Authorization to a patient provides direct access to all child resources.
+			* Retrieve all test cases to ensure that the policy is inplace and being observed by Orthanc.
+			* Modify the policy to prevent the user from viewing images (View=False), ensure that the user gers a permission denied error.
+		'''
+		self.assertIsNotNone(getattr(self, 'test_study01', None), "Test case 01 undefined")
+		self.assertIsNotNone(getattr(self, 'test_study02', None), 'Test case 02 undefined')
+
+		iserver, testgroup01, testuser01 = self.setupTestAuth(*args, **kwargs)
+
+		# Retrieve test server intance or test user
+		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# Retrieve references to test series
+			_,test01_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test02_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test03_sx = self.test_study02.data.get(self.test_study02.meta.files[0])
+
+			# Update global group policy to refer to the patient
+			testacl01_patient_local = test02_sx.model_patient.create_user_acl(testuser01, {
+				'View': True, 'Modify': False, 'Remove': False, 'ACL': False
+			})
+
+			# Ensure that the test instances share the same parent
+			assert test01_sx.model_patient.pk == test02_sx.model_patient.pk == test03_sx.model_patient.pk
+			assert test01_sx.parent.pk == test02_sx.parent.pk
+			assert test01_sx.parent.pk != test03_sx.parent.pk
+			assert test02_sx.parent.pk != test03_sx.parent.pk
+
+
+			# Use limited server to attempt to retrieve sources: series 1
+			try: _test01_sx = iserver_test.get_series(test01_sx.pk)                            
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test01_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 2
+			try: _test02_sx = iserver_test.get_series(test02_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 2 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test02_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 3
+			try: _test03_sx = iserver_test.get_series(test03_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 3 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test03_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			testacl01_patient_local.update({ 'View': False })
+			testacl01_patient_local = testacl01_patient_local.parent.get_user_acl(testacl01_patient_local.pk)
+
+			# Make sure that series 1 and 2 share the same parent
+			assert test01_sx.parent.pk == test02_sx.parent.pk
+			assert testacl01_patient_local.View == False
+			assert test01_sx.parent.pk != test03_sx.parent.pk
+			assert test02_sx.parent.pk != test03_sx.parent.pk
+
+			# Use limited user to attempt to retrieve series
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test01_sx.pk))
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test02_sx.pk))	
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test03_sx.pk))
+
+	def testacl_sonador_local_patient_access_permission(self, *args, **kwargs):
+		'''Create local policy which authorizes access to the patient and allows for retrieval of child study and series resources. 
+			Authorization to a patient provides direct access to all child resources.
+			* Retrieve all test cases to ensure that the policy is inplace and being observed by Orthanc.
+			* Modify the policy to prevent the user from viewing images (View=False), ensure that the user gers a permission denied error.
+		'''
+		self.assertIsNotNone(getattr(self, 'test_study01', None), "Test case 01 undefined")
+		self.assertIsNotNone(getattr(self, 'test_study02', None), 'Test case 02 undefined')
+
+		iserver, testgroup03, testuser03 = self.setupTestAuth(testuser_config=aclapi.TESTUSER03, testgroup_name=aclapi.TESTGROUP03)
+
+		# Retrieve test server intance or test user
+		with self.getLimitedImageServer(iserver, testuser03, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# Retrieve references to test series
+			_,test01_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test02_sx = self.test_study01.data.get(self.test_study01.meta.files[0])
+			_,test03_sx = self.test_study02.data.get(self.test_study02.meta.files[0])
+
+			# List of objects to process
+			test_objects = [test01_sx, test02_sx, test03_sx]
+
+			# Apply indexing and ACL deletion to each object
+			for obj in test_objects:
+				index_and_delete_acls(obj)
+
+			# Update global group policy to refer to the patient
+			testacl01_patient_local = test02_sx.model_patient.create_user_acl(testuser03, {
+				'View': True, 'Modify': False, 'Remove': False, 'ACL': False
+			})
+
+			# Ensure that the test instances share the same parent
+			assert test01_sx.model_patient.pk == test02_sx.model_patient.pk == test03_sx.model_patient.pk
+			assert test01_sx.parent.pk == test02_sx.parent.pk
+			assert test01_sx.parent.pk != test03_sx.parent.pk
+			assert test02_sx.parent.pk != test03_sx.parent.pk
+
+
+			# Use limited server to attempt to retrieve sources: series 1
+			try: _test01_sx = iserver_test.get_series(test01_sx.pk)                            
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test01_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 2
+			try: _test02_sx = iserver_test.get_series(test02_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 2 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test02_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			# Use limited server to attempt to retrieve sources: series 3
+			try: _test03_sx = iserver_test.get_series(test03_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 3 (child of study=%s) despite authorization by policy=%s\n\tPatient="%s" view=%s' % (
+					test03_sx.parent.pk, testacl01_patient_local.pk, testacl01_patient_local.Patient, testacl01_patient_local.View
+				))
+
+			testacl01_patient_local.update({ 'View': False })
+			testacl01_patient_local = testacl01_patient_local.parent.get_user_acl(testacl01_patient_local.pk)
+
+			# Make sure that series 1 and 2 share the same parent
+			assert test01_sx.parent.pk == test02_sx.parent.pk
+			assert testacl01_patient_local.View == False
+			assert test01_sx.parent.pk != test03_sx.parent.pk
+			assert test02_sx.parent.pk != test03_sx.parent.pk
+
+			# Use limited user to attempt to retrieve series
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test01_sx.pk))
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test02_sx.pk))	
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test03_sx.pk))
+
+	def testacl_sonador_global_upload_local_view_permission(self, *args, **kwargs):
+		'''User data tenancy control for global and local permissions.
+			* Admin creates policy allowing upload of image to Sonador.
+			* Test user uploads data to the server.   
+			* Admin creates a user grant on Orthanc giving the test 
+			user permission to access the uploaded study   .
+			* Verify that the user has authorization.
+			* Revoke view permission and verify user does not have authorization.
+		'''
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
+
+		# Retrieve test server instance for test user
+		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# 1. Create global policy with upload permission
+			try: testacl01 = iserver.admin_create_acl(testgroup01, { 'resource': '*', 'upload': True, 'duration': 1 })
+			except ClientOperationError as err:
+				self.logErrorDetails('Unable to create ACL for server="%s" group-uid="%s" group-name="%s" due to an error.' % (
+					iserver.server_label, testgroup01.pk, testgroup01.name,
+				), err)
+
+			# Load test file
+			test_dcm_ts01 = datetime.datetime.utcnow()
+			test_dcm01 = AclTestData._dcmread_testfile(aclapi.NIH_ACL_TEST00, aclapi.NIH_ACL_TESTFILE04, test_ts=test_dcm_ts01)
+			
+			# 2. Attempt to upload the test file to the server
+			try:
+				# Upload test file with test server, retrieve image series reference with admin server
+				AclTestData._upload_dcmfile(iserver_test, test_dcm01, fetch_sx=False)
+				test_sx = AclTestData._fetch_sx(iserver, test_dcm01)
+
+				# List of objects to process
+				test_objects = [test_sx]
+
+				# Apply indexing and ACL deletion to each object
+				for obj in test_objects:
+					index_and_delete_acls(obj)
+
+			except Exception as err:
+				self.fail(
+					'Unable to upload test file due to an error, despite "upload" permission granted to user. Error: "%s"' % err)
+
+			# 3. Create local study policy to control access to the resource
+			testacl01_study_local = test_sx.parent.create_user_acl(testuser01, {
+			'View': True, 'Modify': False, 'Remove': False, 'ACL': False,
+			})
+			testacl01 = iserver.get_acl(testacl01.pk)
+
+			# 4. Use limited server to attempt to retrieve test file
+			try: _test01_sx = iserver_test.get_series(test_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (study=%s) despite authorization by policy=%s\n\tresource01="%s" view=%s' % (
+					test_sx.parent.pk, testacl01_study_local.pk, testacl01_study_local._objectdata.get('Study'), testacl01_study_local.View
+				))
+
+			# 5. Revoke view permission
+			testacl01_study_local.update({ 'View': False })
+			testacl01_study_local = testacl01_study_local.parent.get_user_acl(testacl01_study_local.pk)
+
+			# 6. Verify that user no longer has view access to study
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test_sx.pk))
+
+	def testacl_sonador_global_upload_no_local_view_permission(self, *args, **kwargs):
+		'''User data tenancy control for global and local permissions.
+			* Admin creates policy allowing upload of image to Sonador.
+			* Test user uploads data to the server.   
+			* Admin creates a user policy prohibiting access to the test 
+			user permission to access the uploaded study   .
+			* Verify that the user does not have authorization.
+		'''
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
+
+		# Retrieve test server instance for test user
+		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# 1. Create global policy with upload permission
+			try: testacl01 = iserver.admin_create_acl(testgroup01, { 'resource': '*', 'upload': True, 'duration': 1 })
+			except ClientOperationError as err:
+				self.logErrorDetails('Unable to create ACL for server="%s" group-uid="%s" group-name="%s" due to an error.' % (
+					iserver.server_label, testgroup01.pk, testgroup01.name,
+				), err)
+
+			# Load test file
+			test_dcm_ts01 = datetime.datetime.utcnow()
+			test_dcm01 = AclTestData._dcmread_testfile(aclapi.NIH_ACL_TEST00, aclapi.NIH_ACL_TESTFILE04, test_ts=test_dcm_ts01)
+			
+			# 2. Attempt to upload the test file to the server
+			try:
+				# Upload test file with test server, retrieve image series reference with admin server
+				AclTestData._upload_dcmfile(iserver_test, test_dcm01, fetch_sx=False)
+				test_sx = AclTestData._fetch_sx(iserver, test_dcm01)
+
+				# List of objects to process
+				test_objects = [test_sx]
+
+				# Apply indexing and ACL deletion to each object
+				for obj in test_objects:
+					index_and_delete_acls(obj)
+
+			except Exception as err:
+				self.fail(
+					'Unable to upload test file due to an error, despite "upload" permission granted to user. Error: "%s"' % err)
+
+			# 3. Create local study policy to control access to the resource
+			testacl01 = test_sx.parent.create_user_acl(testuser01, {
+			'View': False, 'Modify': False, 'Remove': False, 'ACL': False,
+			})
+			testacl01 = iserver.get_acl(testacl01.pk)
+
+			# 4. Verify user is prohibited from viewing test file
+			self.assertRaises(ClientOperationError, lambda: iserver_test.get_series(test_sx.pk))
+
+	def testacl_sonador_upload_local_multi_user_view_permission(self, *args, **kwargs):
+		'''Test view grant to second user.
+			* User 1 uploads image to Sonador.
+			* Utilize Sonador user/groups API to create a new limited user 2.   
+			* Create a grant providing access to the data for user 2.
+			* Perform a retrieve operation using the limited user 2 and ensure access to the data.
+			* Remove the grant, perform a retrieve operation and ensure that access to the data is denied for user 2.
+		'''
+		iserver, testgroup01, testuser01 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER01, testgroup_name=aclapi.TESTGROUP01, **kwargs)
+		
+		iserver02, testgroup02, testuser02 = self.setupTestAuth(
+			testuser_config=aclapi.TESTUSER02, testgroup_name=aclapi.TESTGROUP02, **kwargs)
+
+		test_sx = None
+		testacl02 = None
+
+		# Retrieve test server instance for test user
+		with self.getLimitedImageServer(iserver, testuser01, object_data={'description': 'ACL integration testing'}) as iserver_test:
+
+			# 1. Create global policy with upload permission
+			try: testacl01 = iserver.admin_create_acl(testgroup01, { 'resource': '*', 'upload': True, 'duration': 1 })
+			except ClientOperationError as err:
+				self.logErrorDetails('Unable to create ACL for server="%s" group-uid="%s" group-name="%s" due to an error.' % (
+					iserver.server_label, testgroup01.pk, testgroup01.name,
+				), err)
+
+			# Load test file
+			test_dcm_ts01 = datetime.datetime.utcnow()
+			test_dcm01 = AclTestData._dcmread_testfile(aclapi.NIH_ACL_TEST00, aclapi.NIH_ACL_TESTFILE04, test_ts=test_dcm_ts01)
+			
+			# 2. Attempt to upload the test file to the server
+			try:
+				# Upload test file with test server, retrieve image series reference with admin server
+				AclTestData._upload_dcmfile(iserver_test, test_dcm01, fetch_sx=False)
+				test_sx = AclTestData._fetch_sx(iserver, test_dcm01)
+
+				# List of objects to process
+				test_objects = [test_sx]
+
+				# Apply indexing and ACL deletion to each object
+				for obj in test_objects:
+					index_and_delete_acls(obj)
+
+			except Exception as err:
+				self.fail(
+					'Unable to upload test file due to an error, despite "upload" permission granted to user. Error: "%s"' % err)
+
+		with self.getLimitedImageServer(iserver02, testuser02, object_data={'description': 'ACL integration testing'}) as iserver_test02:
+			# Assert that second user does not have view access to the test file
+			self.assertRaises(ClientOperationError, lambda: iserver_test02.get_series(test_sx.pk))
+
+			# Create local policy granting second user view access to test file
+			testacl02 = test_sx.parent.create_user_acl(testuser02, {
+				'View': True, 'Modify': False, 'Remove': False, 'ACL': False,
+				})
+			
+			# Verify the local acl policy is compliant
+			try: _test01_sx = iserver_test02.get_series(test_sx.pk)
+			except ClientOperationError as err:
+				logger.error('Limited user unable to view series 1 (study=%s) despite authorization by policy=%s\n\tresource01="%s" view=%s' % (
+					test_sx.parent.pk, testacl02.pk, testacl02._objectdata.get('Study'), testacl02.View
+				))
+
+			# Revoke view permission from second user
+			testacl02.update({ 'View': False })
+
+			# Verify user is prohibited from viewing test file
+			self.assertRaises(ClientOperationError, lambda: iserver_test02.get_series(test_sx.pk))
