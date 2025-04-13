@@ -11,7 +11,7 @@ from sonador.parser import add_arguments_for_api_connection, add_arguments_for_v
 from sonador.test import load_testcases, load_testmodule
 
 from cli.apisettings import SONADOR_FTESTS_GROUP_ENV, \
-	SONADOR_FTESTS_GROUP_SONADOR, SONADOR_FTESTS_GROUP_AUTH
+	SONADOR_FTESTS_GROUP_SONADOR, SONADOR_FTESTS_GROUP_AUTH, SONADOR_FTESTS_ACL
 from cli.validate import validate_args
 
 
@@ -60,8 +60,6 @@ if args:
 
 		# Exit if an error was found during init
 		if exitcode: exit(exitcode)
-
-
 # Execute functional test suite
 if __name__ == '__main__':
 	
@@ -97,6 +95,16 @@ if __name__ == '__main__':
 
 			from sonador import ftests as sonador_functional_tests
 			sonador_ftests.addTests(testloader.loadTestsFromModule(sonador_functional_tests))
+
+			import tests
+			sonador_ftests.addTests(testloader.loadTestsFromModule(tests))
+
+		# Load Sonador ACL Tests
+		elif tpattern == SONADOR_FTESTS_ACL:
+			logger.info('Load ACL tests')
+
+			import tests
+			sonador_ftests.addTests(testloader.loadTestsFromModule(tests))
 
 		# Load a test by module name
 		elif '.' in tpattern:
