@@ -13,6 +13,7 @@ from sonador.test import load_testcases, load_testmodule
 from cli.apisettings import SONADOR_FTESTS_GROUP_ENV, \
 	SONADOR_FTESTS_GROUP_SONADOR, SONADOR_FTESTS_GROUP_AUTH, SONADOR_FTESTS_ACL
 from cli.validate import validate_args
+from cli.parser import set_testenv
 
 
 PROJECT_ROOT = os.path.abspath(os.path.dirname(__file__))
@@ -116,5 +117,6 @@ if __name__ == '__main__':
 			raise ValueError('Unsupported test pattern: "%s"' % tpattern)
 
 	# Run test suite
+	set_testenv(args)
 	result = runner.run(sonador_ftests)
 	sys.exit(not result.wasSuccessful())
