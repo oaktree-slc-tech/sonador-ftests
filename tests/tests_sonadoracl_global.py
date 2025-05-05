@@ -81,12 +81,19 @@ class SonadorGlobalAclTests(AclBaseTestCase):
 			iserver = instance.getImageServer()
 
 			# Query server and remove any data associated with the ACL test patient
-			for _sx in iserver.query_series({ DCMHEADER_PATIENT_ID: aclapi.NIHCXR_TEST_PATIENTID }):
+			for _sx in iserver.query_series({ DCMHEADER_PATIENT_ID: aclapi.NIHCXR_TEST_PATIENTID }, rapid_lookup=False):
 				_sx.delete()
 
+			# Re-query server and ensure that all index entries were removed
+			cache_results = iserver.query_series({ DCMHEADER_PATIENT_ID: aclapi.NIHCXR_TEST_PATIENTID }, rapid_lookup=True)
+			if len(cache_results):
+				raise Exception('Tear down of tests failed. Index entries for ACL test found after removal from database.')
+
 		except Exception as err:
-			logger.critical('Unable to cleanup deployed data to Orthanc test instance due to an error. Error: "%s"\n%' 
-				% (err, traceback.format_exc()))
+			edetails = getattr(err, 'details', {})
+			logger.critical('Unable to cleanup deployed data to Orthanc test instance due to an error. Error: "%s"\n%s' % (
+				err, traceback.format_exc()
+			))
 
 	@classmethod
 	def deployTestStudy(cls, iserver, test_study, *args, **kwargs):
