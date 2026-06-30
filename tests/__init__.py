@@ -15,3 +15,4 @@ from .tests_sonadoracl_local_comments import *
 from .tests_sonadoracl_query import *
 from .tests_sonadoracl_worklist_security import *
 from .tests_sonadoracl_roles import *
+from .tests_ext_ordering import *
