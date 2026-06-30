@@ -9,3 +9,9 @@ if mfilename in MODULE_FILES:
 	MODULE_FILES.remove(mfilename)
 
 from .tests_sonadoracl_global import *
+from .tests_sonadoracl_local_view import *
+from .tests_sonadoracl_modify_remove import *
+from .tests_sonadoracl_local_comments import *
+from .tests_sonadoracl_query import *
+from .tests_sonadoracl_worklist_security import *
+from .tests_sonadoracl_roles import *
