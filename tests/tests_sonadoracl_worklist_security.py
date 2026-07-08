@@ -25,18 +25,28 @@ class SonadorWorklistSecurityTests(AclBaseTestCase):
 
     Test scenario:
       1. Admin assigns study to user A (testgroup01 / testuser01) via reviewer
-         worklist + local study ACL granting View and Modify.
+         worklist + local study ACL granting View (Modify is intentionally NOT
+         granted -- see note below).
       2. User A can retrieve the study (view access confirmed).
       3. Admin reassigns the study to user B (testgroup02 / testuser02):
          - Deletes user A's local study ACL.
          - Creates a new reviewer worklist entry for user B.
-         - Creates a local study ACL for testgroup02 with View + Modify.
+         - Creates a local study ACL for testgroup02 with View.
       4. User A attempts to access the study after reassignment → must receive 403.
       5. User B can now access the study.
 
     Note: the worklist permission gates worklist *creation*; actual resource access
     is gated by the local resource ACL.  Removing the local ACL is therefore the
     correct mechanism for revoking access after reassignment.
+
+    Note: local `Modify` is deliberately NOT granted here. The patient-ancestor
+    authorization check for a worklist request resolves via a view-only branch
+    (action="worklist"), so `View` alone (plus the server/group-level `worklist`
+    permission) is sufficient for worklist creation and resource access -- `Modify`
+    grants the unrelated, more powerful ability to edit DICOM resource data directly
+    and is not a prerequisite for worklist read/write. See
+    tests_ext_worklist_procedures.py::test_history_acl_parity for the focused
+    regression test of this behavior.
     """
 
     def tearDown(self):
@@ -77,9 +87,10 @@ class SonadorWorklistSecurityTests(AclBaseTestCase):
             worklist_a = study.create_reviewer_worklist_item(
                 testgroup01, testuser01, SONADOR_WORKLIST_STATUS_SCHEDULED)
 
-            # Grant user A's group local study access (View + Modify required for worklist)
+            # Grant user A's group local study access. View is sufficient for
+            # worklist read/write; Modify is not required (see class docstring).
             local_acl_a = study.create_group_acl(testgroup01, {
-                'View': True, 'Modify': True, 'Remove': False,
+                'View': True, 'Modify': False, 'Remove': False,
                 'CommentEdit': False, 'CommentView': False, 'ACL': False,
             })
             sleep(0.5)
@@ -113,9 +124,9 @@ class SonadorWorklistSecurityTests(AclBaseTestCase):
             worklist_b = study.create_reviewer_worklist_item(
                 testgroup02, testuser02, SONADOR_WORKLIST_STATUS_SCHEDULED)
 
-            # Grant user B's group local study access
+            # Grant user B's group local study access (View only; see class docstring)
             local_acl_b = study.create_group_acl(testgroup02, {
-                'View': True, 'Modify': True, 'Remove': False,
+                'View': True, 'Modify': False, 'Remove': False,
                 'CommentEdit': False, 'CommentView': False, 'ACL': False,
             })
             sleep(0.5)
