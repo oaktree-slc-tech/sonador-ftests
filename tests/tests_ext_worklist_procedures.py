@@ -556,8 +556,15 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 
 	def test_history_acl_parity(self, *args, **kwargs):
 		'''	NFR-5: the history timeline is gated by the same local resource permissions as the
-			rest of the drawer. A user with local View can read the worklist item (including its
-			procedure/history Meta); without local Modify, state/procedure writes are denied.
+			rest of the drawer. A user with local View (and NO local Modify) can both read the
+			worklist item (including its procedure/history Meta) AND perform state transitions /
+			procedure writes.
+
+			Local `Modify` is intentionally NOT required: it grants the unrelated (and far more
+			powerful) ability to edit DICOM resource data directly, and is not a prerequisite for
+			reviewing or working a worklist. The auth plugin tags the patient-ancestor call of a
+			worklist request with action="worklist", which ResourceAuthorization.resource_perm
+			resolves via a `view`-only check rather than falling back to a generic modify check.
 		'''
 		iserver, testgroup01, testuser01 = self.setupTestAuth(
 			testuser_config=TESTUSER01, testgroup_name=TESTGROUP01, **kwargs)
@@ -590,7 +597,7 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 					'RequestedProcedureDescription': 'ACL parity check',
 				}}})
 
-			# Group 2 has local View only — read allowed, writes denied
+			# Group 2 has local View only (no Modify) — reads AND worklist writes are both allowed
 			local_acl02 = test_s.create_group_acl(testgroup02, {
 				'View': True, 'Modify': False, 'Remove': False,
 				'CommentEdit': False, 'CommentView': False, 'ACL': False,
@@ -617,16 +624,30 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 					'ACL parity check',
 					msg='RequestedProcedure missing from the worklist Meta for a user with local View')
 
-				# Write: state transitions and procedure writes require local Modify
-				self.assertRejected(lambda: w01_ltd.update({
-						'State': SONADOR_WORKLIST_STATUS_INPROGRESS }),
-					status_code=403,
-					msg='User without local Modify was able to change the worklist state')
-				self.assertRejected(lambda: w01_ltd.update({
-						'State': SONADOR_WORKLIST_STATUS_SCHEDULED,
+				# Write: state transitions succeed WITHOUT local Modify
+				try:
+					w01_ltd.update({ 'State': SONADOR_WORKLIST_STATUS_INPROGRESS })
+				except ClientOperationError as err:
+					self.fail('User with local View but no local Modify was unable to change the '
+						'worklist state. Error: %s' % err)
+
+				w01_ltd = test_s_ltd.get_reviewer_worklist_item(w01.pk)
+				self.assertEqual(w01_ltd.state, SONADOR_WORKLIST_STATUS_INPROGRESS,
+					msg='Worklist state was not updated by a user with local View but no local Modify')
+
+				# Write: procedure writes succeed WITHOUT local Modify
+				try:
+					w01_ltd.update({
+						'State': SONADOR_WORKLIST_STATUS_INPROGRESS,
 						'Procedure': { SONADOR_WORKLIST_META_PERFORMED_PROCEDURE: {
-							'PerformedProcedureStepDescription': 'Should be denied' } } }),
-					status_code=403,
-					msg='User without local Modify was able to write a Performed Procedure')
+							'PerformedProcedureStepDescription': 'Recorded without local Modify' } } })
+				except ClientOperationError as err:
+					self.fail('User with local View but no local Modify was unable to write a '
+						'Performed Procedure. Error: %s' % err)
+
+				w01_ltd = test_s_ltd.get_reviewer_worklist_item(w01.pk)
+				performed = _worklist_meta(w01_ltd).get(SONADOR_WORKLIST_META_PERFORMED_PROCEDURE) or {}
+				self.assertEqual(performed.get('PerformedProcedureStepDescription'), 'Recorded without local Modify',
+					msg='PerformedProcedure was not persisted by a user with local View but no local Modify')
 
 			w01.delete()
