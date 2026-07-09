@@ -1,7 +1,6 @@
 import logging
 from time import sleep
 
-from client import apisettings as gapi
 from client.errors import ClientOperationError
 
 from sonador.helpers import response2filearchive
@@ -60,21 +59,7 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 	# Helpers
 	# -----------------------------------------------------------------
 
-	def assertRejected(self, request_callable, status_code=400, msg=None):
-		'''	Assert that the provided request raises a client error with the expected status code
-		'''
-		try:
-			request_callable()
-			self.fail(msg or 'Request succeeded but should have been rejected by the server')
-
-		except AssertionError:
-			raise
-
-		except Exception as err:
-			_details = getattr(err, 'details', {})
-			self.assertEqual(_details.get(gapi.STATUS_CODE), status_code,
-				msg='Server sent incorrect status code: %s. Expected: %s. (%s)'
-					% (_details.get(gapi.STATUS_CODE), status_code, msg or 'rejected request'))
+	# assertRejected is inherited from AclBaseTestCase (sonador.test.acl).
 
 	def assertHistoryEntry(self, entry, previous_state, state, user_pk=None, comment_required=False):
 		'''	Assert that a single ReviewHistory entry matches the expected transition
@@ -273,7 +258,7 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 	# Review history
 	# -----------------------------------------------------------------
 
-	def _runReviewArc(self, dicomweb_api=False, **kwargs):
+	def runReviewArc(self, dicomweb_api=False, **kwargs):
 		'''	Exercise the full review arc as a limited (non-admin) user and verify the
 			resulting history timeline:
 
@@ -394,13 +379,13 @@ class SonadorWorklistProcedureHistoryTests(AclBaseTestCase):
 			-> in-progress (with note) -> complete (with Performed Procedure + note), verified
 			via the assembled ReviewHistory timeline (FR-1/FR-2/FR-4/FR-5/FR-6).
 		'''
-		self._runReviewArc(dicomweb_api=False, **kwargs)
+		self.runReviewArc(dicomweb_api=False, **kwargs)
 
 	def test_review_history_full_arc_dicomweb(self, *args, **kwargs):
 		'''	Full review arc over the DICOMweb worklist endpoints; behavior must match the
 			standard API (both endpoint families share the same server views).
 		'''
-		self._runReviewArc(dicomweb_api=True, **kwargs)
+		self.runReviewArc(dicomweb_api=True, **kwargs)
 
 	def test_comment_only_update_appends_history(self, *args, **kwargs):
 		'''	A note submitted without a state change still appends a ReviewHistory entry with a

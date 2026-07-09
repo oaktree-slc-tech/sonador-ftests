@@ -70,7 +70,7 @@ class SonadorModifiedOrderingTests(SonadorSeriesBaseTestCase):
 
 				dcm = NihCxrAclTestData._dcmread_testfile(
 					test_meta, tfile, study_uid=study_uid)
-				sx = NihCxrAclTestData._uploadAndIndexDcmfile(iserver, dcm)
+				sx = NihCxrAclTestData.uploadAndIndexDcmFile(iserver, dcm)
 				uploaded_series.append(sx)
 
 			uploaded_pks = [sx.pk for sx in uploaded_series]

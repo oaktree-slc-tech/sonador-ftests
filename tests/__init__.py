@@ -15,5 +15,6 @@ from .tests_sonadoracl_local_comments import *
 from .tests_sonadoracl_query import *
 from .tests_sonadoracl_worklist_security import *
 from .tests_sonadoracl_roles import *
+from .tests_sonadoracl_manage import *
 from .tests_ext_ordering import *
 from .tests_ext_worklist_procedures import *
