@@ -19,3 +19,4 @@ from .tests_sonadoracl_manage import *
 from .tests_ext_ordering import *
 from .tests_ext_worklist_procedures import *
 from .tests_ext_userpref import *
+from .tests_deferred_deletion import *
